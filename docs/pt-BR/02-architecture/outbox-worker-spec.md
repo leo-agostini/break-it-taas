@@ -1,7 +1,12 @@
-# Spec: Despacho Exclusivo via Outbox para K3s
+# Spec: Despacho Exclusivo via Outbox para Kubernetes
 
 ## Objetivo
-Usar o outbox no Postgres como a única fila durável para o despacho de execuções de teste. Um worker dedicado consulta eventos pendentes do outbox a cada 5 segundos, reivindica-os atomicamente e publica em um endpoint de enfileiramento do K3s.
+Usar o outbox no Postgres como a única fila durável para o despacho de execuções de teste. Um worker dedicado consulta eventos pendentes do outbox a cada 5 segundos, reivindica-os atomicamente e cria um Job do Kubernetes para o runner k6 no namespace `app`.
+
+O cluster local é o kind, não k3s — veja a
+[ADR-005](../03-decisions/ADR-005-kind-over-k3d-for-local-cluster.md). O worker
+roda no host em vez de dentro do cluster porque precisa de um kubeconfig — veja a
+[ADR-006](../03-decisions/ADR-006-compose-first-local-environment.md).
 
 ## Comandos
 - API em dev: `bun run dev`
@@ -18,7 +23,7 @@ Usar o outbox no Postgres como a única fila durável para o despacho de execuç
 
 ## Estratégia de Testes
 - Testar unitariamente o comportamento de despacho do worker com repositório em memória e adaptador de fila falso.
-- Verificar que retentativas são agendadas para falhas transitórias de enfileiramento no K3s.
+- Verificar que retentativas são agendadas para falhas transitórias de criação do Job.
 - Manter os testes de caso de uso existentes passando.
 
 ## Fronteiras

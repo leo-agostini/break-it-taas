@@ -1,7 +1,12 @@
-# Spec: Outbox-Only Dispatch to K3s
+# Spec: Outbox-Only Dispatch to Kubernetes
 
 ## Objective
-Use Postgres outbox as the single durable queue for test-run dispatch. A dedicated worker polls pending outbox events every 5 seconds, claims them atomically, and publishes to a K3s enqueue endpoint.
+Use Postgres outbox as the single durable queue for test-run dispatch. A dedicated worker polls pending outbox events every 5 seconds, claims them atomically, and creates a Kubernetes Job for the k6 runner in the `app` namespace.
+
+The local cluster is kind, not k3s — see
+[ADR-005](../03-decisions/ADR-005-kind-over-k3d-for-local-cluster.md). The worker
+runs on the host rather than in the cluster because it needs a kubeconfig — see
+[ADR-006](../03-decisions/ADR-006-compose-first-local-environment.md).
 
 ## Commands
 - Dev API: `bun run dev`
@@ -18,7 +23,7 @@ Use Postgres outbox as the single durable queue for test-run dispatch. A dedicat
 
 ## Testing Strategy
 - Unit-test worker dispatch behavior with in-memory repository and fake queue adapter.
-- Verify retries are scheduled for transient K3s enqueue failures.
+- Verify retries are scheduled for transient Job-creation failures.
 - Keep existing use-case tests passing.
 
 ## Boundaries
