@@ -1,4 +1,4 @@
-# Problem Statement
+# Declaração do Problema
 
 O projeto **Break-It TaaS** resolve uma dor comum de times de engenharia: executar testes de carga com consistência sem exigir escrita manual de scripts k6 por todos os usuários.
 

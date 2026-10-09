@@ -2,7 +2,7 @@
 
 Fonte inicial: requisitos fornecidos pelo autor do projeto.
 
-## RF catalog
+## Catálogo de RF
 
 - RF01 — Cadastro e autenticação de usuários
 - RF02 — Criação de testes de carga

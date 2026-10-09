@@ -1,4 +1,4 @@
-# Domain Boundaries
+# Fronteiras de Domínio
 
 ## Decisão de fronteira
 

@@ -1,6 +1,6 @@
 # Requisitos Não Funcionais (RNF)
 
-## RNF catalog
+## Catálogo de RNF
 
 - RNF01 — Desempenho
 - RNF02 — Escalabilidade
