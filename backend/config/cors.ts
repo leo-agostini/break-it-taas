@@ -1,4 +1,5 @@
 import { defineConfig } from '@adonisjs/cors';
+import { parseAllowedOrigins } from '#modules/shared/http/origin_policy';
 import env from '#start/env';
 
 /**
@@ -7,14 +8,8 @@ import env from '#start/env';
  * `Access-Control-Allow-Origin: *` together with credentials. `*` is accepted
  * here only as a local-dev shortcut that reflects the request Origin back.
  */
-const configuredOrigin = env.get('CORS_ORIGIN', '*').trim();
-const origin =
-  configuredOrigin === '*'
-    ? true
-    : configuredOrigin
-        .split(',')
-        .map((value) => value.trim())
-        .filter(Boolean);
+const allowedOrigins = parseAllowedOrigins(env.get('CORS_ORIGIN'));
+const origin = allowedOrigins === '*' ? true : [...allowedOrigins];
 
 const corsConfig = defineConfig({
   enabled: true,

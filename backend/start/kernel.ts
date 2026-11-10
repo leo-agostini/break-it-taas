@@ -30,9 +30,13 @@ server.use([
  */
 router.use([
   () => import('@adonisjs/otel/otel_middleware'),
+  // CSRF defence: before the body is parsed or the session is read.
+  () => import('#middleware/origin_check_middleware'),
   () => import('@adonisjs/core/bodyparser_middleware'),
   () => import('@adonisjs/session/session_middleware'),
   () => import('@adonisjs/auth/initialize_auth_middleware'),
+  // Security headers only; CSRF is handled by the origin check (config/shield.ts).
+  () => import('@adonisjs/shield/shield_middleware'),
 ]);
 
 /**

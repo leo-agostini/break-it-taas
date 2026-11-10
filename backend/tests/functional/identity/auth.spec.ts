@@ -141,7 +141,9 @@ test.group('identity / session', (group) => {
   });
 });
 
-test.group('shared / http', () => {
+test.group('shared / http', (group) => {
+  group.each.setup(() => () => env.set('CORS_ORIGIN', '*'));
+
   test('health reports postgres', async ({ client }) => {
     const response = await client.get('/api/health');
     response.assertStatus(200);
@@ -152,6 +154,51 @@ test.group('shared / http', () => {
     const response = await client.get('/api/nope');
     response.assertStatus(404);
     response.assertBody({ status: 'not_found' });
+  });
+
+  test('sends the security headers', async ({ client }) => {
+    const response = await client.get('/api/health');
+
+    response.assertHeader('x-frame-options', 'DENY');
+    response.assertHeader('x-content-type-options', 'nosniff');
+    response.assertHeader(
+      'strict-transport-security',
+      'max-age=15552000; includeSubDomains',
+    );
+    response.assertHeader(
+      'content-security-policy',
+      "default-src 'none';frame-ancestors 'none'",
+    );
+  });
+
+  test('rejects a state-changing request from a foreign origin', async ({
+    client,
+  }) => {
+    env.set('CORS_ORIGIN', 'https://app.example.com');
+
+    const response = await client
+      .post('/api/login')
+      .header('origin', 'https://evil.example.com')
+      .json({ email: signup.email, password: signup.password });
+
+    response.assertStatus(403);
+    response.assertBodyContains({
+      error: {
+        code: 'AUTHORIZATION_ERROR',
+        message: 'Cross-origin request rejected',
+      },
+    });
+  });
+
+  test('lets the frontend origin through', async ({ client }) => {
+    env.set('CORS_ORIGIN', 'https://app.example.com');
+
+    const response = await client
+      .post('/api/login')
+      .header('origin', 'https://app.example.com')
+      .json({ email: 'nobody@example.com', password: 'Wr0ng!Password' });
+
+    response.assertStatus(401);
   });
 });
 

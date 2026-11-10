@@ -120,6 +120,16 @@ export class SignupNotAllowedError extends AuthorizationError {
   }
 }
 
+export class CrossOriginRequestError extends AuthorizationError {
+  constructor() {
+    super(
+      'Cross-origin request rejected',
+      'State-changing requests are only accepted from the configured frontend origin.',
+      'Send the request from the application, or add its origin to CORS_ORIGIN.',
+    );
+  }
+}
+
 export class AuthenticationError extends BaseError {
   constructor(
     message = 'Authentication is required to access this resource',
