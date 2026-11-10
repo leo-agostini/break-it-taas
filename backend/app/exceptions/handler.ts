@@ -11,6 +11,9 @@ export default class HttpExceptionHandler extends ExceptionHandler {
     }
 
     const mapped = mapErrorToHttp(error);
+    for (const [name, value] of Object.entries(mapped.headers ?? {})) {
+      ctx.response.header(name, value);
+    }
     return ctx.response.status(mapped.status).send(mapped.body);
   }
 

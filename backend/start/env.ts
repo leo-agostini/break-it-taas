@@ -73,4 +73,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   // Export logs over OTLP (config/logger.ts), for processes whose stdout
   // nothing collects: the outbox worker on the host.
   OTEL_EXPORT_LOGS: Env.schema.boolean.optional(),
+
+  // Rate limiter store (config/limiter.ts). Defaults to `database`, which is
+  // shared by every API instance; tests use `memory`.
+  LIMITER_STORE: Env.schema.enum.optional(['database', 'memory'] as const),
 });

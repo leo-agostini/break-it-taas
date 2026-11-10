@@ -1,4 +1,6 @@
 import testUtils from '@adonisjs/core/services/test_utils';
+import limiter from '@adonisjs/limiter/services/main';
+import type { ApiClient } from '@japa/api-client';
 import { test } from '@japa/runner';
 import User from '#modules/identity/models/user';
 import env from '#start/env';
@@ -11,7 +13,10 @@ const signup = {
 };
 
 test.group('identity / signup', (group) => {
-  group.each.setup(() => testUtils.db().truncate());
+  group.each.setup(async () => {
+    await limiter.clear(['memory']);
+    return testUtils.db().truncate();
+  });
 
   test('creates a user and returns its public profile', async ({
     client,
@@ -70,7 +75,10 @@ test.group('identity / signup', (group) => {
 });
 
 test.group('identity / session', (group) => {
-  group.each.setup(() => testUtils.db().truncate());
+  group.each.setup(async () => {
+    await limiter.clear(['memory']);
+    return testUtils.db().truncate();
+  });
 
   test('login sets the session cookie and returns the user', async ({
     client,
@@ -149,6 +157,7 @@ test.group('shared / http', () => {
 
 test.group('identity / invite-only signup', (group) => {
   group.each.setup(async () => {
+    await limiter.clear(['memory']);
     const truncate = await testUtils.db().truncate();
     return async () => {
       env.set('SIGNUP_ALLOWED_EMAILS', '');
@@ -177,5 +186,82 @@ test.group('identity / invite-only signup', (group) => {
       },
     });
     assert.isNull(await User.findBy('email', 'ada@example.com'));
+  });
+});
+
+test.group('identity / rate limiting', (group) => {
+  group.each.setup(async () => {
+    await limiter.clear(['memory']);
+    return testUtils.db().truncate();
+  });
+
+  const login = (client: ApiClient, password: string) =>
+    client.post('/api/login').json({ email: signup.email, password });
+
+  test('locks an email after 5 failed logins, even for the right password', async ({
+    client,
+    assert,
+  }) => {
+    await client.post('/api/users').json(signup);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      (await login(client, 'Wr0ng!Password')).assertStatus(401);
+    }
+
+    const response = await login(client, signup.password);
+
+    response.assertStatus(429);
+    response.assertBodyContains({ error: { code: 'RATE_LIMITED' } });
+    assert.exists(response.header('retry-after'));
+  });
+
+  test('a successful login clears the failed-attempt count', async ({
+    client,
+  }) => {
+    await client.post('/api/users').json(signup);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      (await login(client, 'Wr0ng!Password')).assertStatus(401);
+    }
+    (await login(client, signup.password)).assertStatus(200);
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      (await login(client, 'Wr0ng!Password')).assertStatus(401);
+    }
+    (await login(client, signup.password)).assertStatus(200);
+  });
+
+  test('a locked email does not lock anyone else', async ({ client }) => {
+    await client.post('/api/users').json(signup);
+    await client
+      .post('/api/users')
+      .json({ ...signup, nickname: 'grace', email: 'grace@example.com' });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await login(client, 'Wr0ng!Password');
+    }
+
+    const response = await client
+      .post('/api/login')
+      .json({ email: 'grace@example.com', password: signup.password });
+
+    response.assertStatus(200);
+  });
+
+  test('throttles signups from one address after 10 a minute', async ({
+    client,
+  }) => {
+    for (let index = 0; index < 10; index++) {
+      const response = await client.post('/api/users').json({
+        ...signup,
+        nickname: `user${index}`,
+        email: `user${index}@example.com`,
+      });
+      response.assertStatus(201);
+    }
+
+    const response = await client
+      .post('/api/users')
+      .json({ ...signup, nickname: 'late', email: 'late@example.com' });
+
+    response.assertStatus(429);
+    response.assertBodyContains({ error: { code: 'RATE_LIMITED' } });
   });
 });

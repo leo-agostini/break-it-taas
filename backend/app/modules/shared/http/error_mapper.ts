@@ -1,4 +1,5 @@
 import { errors as authErrors } from '@adonisjs/auth';
+import { errors as limiterErrors } from '@adonisjs/limiter';
 import { errors as vineErrors } from '@vinejs/vine';
 import { BaseError } from '#modules/shared/domain/base_error';
 
@@ -14,6 +15,7 @@ type HttpErrorBody = {
 export interface MappedHttpError {
   status: number;
   body: HttpErrorBody;
+  headers?: Record<string, string | number>;
 }
 
 const statusByCode: Record<string, number> = {
@@ -97,6 +99,22 @@ export function mapErrorToHttp(error: unknown): MappedHttpError {
           description:
             'The request is missing valid authentication credentials.',
           help: 'Log in to obtain a session and send its cookie with the request.',
+        },
+      },
+    };
+  }
+
+  if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) {
+    return {
+      status: 429,
+      // Retry-After and the X-RateLimit-* headers tell the client when to retry.
+      headers: error.getDefaultHeaders(),
+      body: {
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many attempts. Try again later.',
+          description: 'This action is rate limited to protect accounts.',
+          help: `Wait ${error.response.availableIn} seconds before retrying.`,
         },
       },
     };
