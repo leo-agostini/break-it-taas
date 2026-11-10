@@ -23,9 +23,9 @@ export default await Env.create(new URL('../', import.meta.url), {
   APP_KEY: Env.schema.secret(),
   APP_URL: Env.schema.string({ format: 'url', tld: false }),
 
-  // Session (see ADR-008). Frontend and backend live on unrelated public
-  // domains, so production needs SameSite=None + Secure for the browser to send
-  // the session cookie on cross-site requests.
+  // Session (see ADR-008 and ADR-010). In production the frontend and the API
+  // are subdomains of SESSION_COOKIE_DOMAIN, which the cookie is scoped to so
+  // the frontend's SSR loaders can forward it.
   SESSION_DRIVER: Env.schema.enum(['cookie', 'memory'] as const),
   SESSION_SAMESITE: Env.schema.enum.optional([
     'lax',
@@ -33,6 +33,7 @@ export default await Env.create(new URL('../', import.meta.url), {
     'none',
   ] as const),
   SESSION_SECURE: Env.schema.boolean.optional(),
+  SESSION_COOKIE_DOMAIN: Env.schema.string.optional(),
 
   // CORS: comma-separated origin allowlist, or `*` to reflect any origin
   // (local development convenience only).

@@ -1,15 +1,13 @@
 import app from '@adonisjs/core/services/app';
 import { defineConfig, stores } from '@adonisjs/session';
+import { resolveSessionCookie } from '#modules/identity/session_cookie';
 import env from '#start/env';
 
 /**
- * The session cookie is the only auth credential (ADR-008). Frontend and
- * backend are served from unrelated public domains, so in production the
- * cookie has to be `SameSite=None; Secure` for the browser to attach it to the
- * frontend's cross-site XHRs. Local same-host development keeps `Lax`.
+ * The session cookie is the only auth credential (ADR-008). In production the
+ * frontend and the API are subdomains of SESSION_COOKIE_DOMAIN and the cookie
+ * is scoped to it (ADR-010); see resolveSessionCookie for the attributes.
  */
-const sameSite = env.get('SESSION_SAMESITE', 'lax');
-
 const sessionConfig = defineConfig({
   enabled: true,
   cookieName: 'breakit-session',
@@ -22,13 +20,12 @@ const sessionConfig = defineConfig({
    */
   age: '7d',
 
-  cookie: {
-    path: '/',
-    httpOnly: true,
-    // Browsers reject SameSite=None without Secure.
-    secure: env.get('SESSION_SECURE', app.inProduction) || sameSite === 'none',
-    sameSite,
-  },
+  cookie: resolveSessionCookie({
+    sameSite: env.get('SESSION_SAMESITE'),
+    secure: env.get('SESSION_SECURE'),
+    domain: env.get('SESSION_COOKIE_DOMAIN'),
+    inProduction: app.inProduction,
+  }),
 
   store: env.get('SESSION_DRIVER'),
 
