@@ -1,6 +1,11 @@
+import {
+  SignupAllowlist,
+  assertSignupAllowed,
+} from '#modules/identity/domain/signup_allowlist';
 import { normalizeEmail } from '#modules/identity/domain/user_profile';
 import User from '#modules/identity/models/user';
 import { EmailAlreadyRegisteredError } from '#modules/shared/domain/errors';
+import env from '#start/env';
 
 export interface SignupInput {
   name: string;
@@ -13,6 +18,10 @@ export interface SignupInput {
 export class UserService {
   async register(input: SignupInput): Promise<User> {
     const email = normalizeEmail(input.email);
+    assertSignupAllowed(
+      email,
+      SignupAllowlist.parse(env.get('SIGNUP_ALLOWED_EMAILS')),
+    );
 
     const existing = await User.findBy('email', email);
     if (existing) {

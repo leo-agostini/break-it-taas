@@ -1,6 +1,7 @@
 import testUtils from '@adonisjs/core/services/test_utils';
 import { test } from '@japa/runner';
 import User from '#modules/identity/models/user';
+import env from '#start/env';
 
 const signup = {
   name: 'Ada Lovelace',
@@ -143,5 +144,38 @@ test.group('shared / http', () => {
     const response = await client.get('/api/nope');
     response.assertStatus(404);
     response.assertBody({ status: 'not_found' });
+  });
+});
+
+test.group('identity / invite-only signup', (group) => {
+  group.each.setup(async () => {
+    const truncate = await testUtils.db().truncate();
+    return async () => {
+      env.set('SIGNUP_ALLOWED_EMAILS', '');
+      await truncate();
+    };
+  });
+
+  test('creates an account for an invited email', async ({ client }) => {
+    env.set('SIGNUP_ALLOWED_EMAILS', 'ada@example.com');
+
+    const response = await client.post('/api/users').json(signup);
+
+    response.assertStatus(201);
+  });
+
+  test('refuses an email that was not invited', async ({ client, assert }) => {
+    env.set('SIGNUP_ALLOWED_EMAILS', '@university.edu');
+
+    const response = await client.post('/api/users').json(signup);
+
+    response.assertStatus(403);
+    response.assertBodyContains({
+      error: {
+        code: 'AUTHORIZATION_ERROR',
+        message: 'Signup is restricted on this deployment',
+      },
+    });
+    assert.isNull(await User.findBy('email', 'ada@example.com'));
   });
 });

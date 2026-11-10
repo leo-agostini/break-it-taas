@@ -100,6 +100,26 @@ export class AuthorizationError extends BaseError {
   }
 }
 
+export class TargetNotAllowedError extends ValidationError {
+  constructor(host: string) {
+    super(
+      `Target host "${host}" is not allowed`,
+      'This deployment only runs load tests against an allowlist of target hosts.',
+      'Point the test case at an allowed host, or ask an administrator to add this one.',
+    );
+  }
+}
+
+export class SignupNotAllowedError extends AuthorizationError {
+  constructor() {
+    super(
+      'Signup is restricted on this deployment',
+      'Only invited email addresses can create an account.',
+      'Ask an administrator to invite your email address.',
+    );
+  }
+}
+
 export class AuthenticationError extends BaseError {
   constructor(
     message = 'Authentication is required to access this resource',

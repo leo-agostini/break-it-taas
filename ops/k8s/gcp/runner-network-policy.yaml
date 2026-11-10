@@ -1,0 +1,42 @@
+# Runner egress policy for GKE (Autopilot enforces NetworkPolicy through
+# Dataplane V2). Not applied on kind: there the load target is on the Docker
+# gateway, a private address this policy blocks on purpose.
+#
+# A runner executes load against a URL a user typed in. TARGET_ALLOWED_HOSTS
+# checks the host name when a run is queued; this policy is the backstop at the
+# packet level, which DNS tricks cannot get around: runners may reach public
+# addresses (the target, and the API for the callback) and DNS, nothing inside
+# the cluster, the VPC or the node.
+#
+# Apply: kubectl apply -f ops/k8s/gcp/runner-network-policy.yaml
+# Check: kubectl -n app describe networkpolicy test-runner-egress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-runner-egress
+  namespace: app
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: test-runner
+  # Listing Ingress with no rules denies all inbound traffic: nothing calls a
+  # runner.
+  policyTypes: [Ingress, Egress]
+  egress:
+    # DNS, to whichever resolver the node uses (kube-dns or NodeLocal DNSCache).
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    # The public internet, minus every private, shared, loopback and link-local
+    # range. 169.254.0.0/16 covers the metadata server (169.254.169.254); the
+    # private ranges cover pods, services, nodes and the rest of the VPC.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16

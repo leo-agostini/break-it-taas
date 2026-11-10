@@ -13,6 +13,7 @@ import {
 import { whereOwnedBy } from '../models/ownership.js';
 import TestRun from '../models/test_run.js';
 import TestRunMetric from '../models/test_run_metric.js';
+import { assertTargetAllowedHere } from './target_policy.js';
 import { findOwnedTestCase } from './test_case_access.js';
 
 @inject()
@@ -48,6 +49,9 @@ export class TestRunService {
     override: RunConfigurationOverride = {},
   ): Promise<TestRun> {
     const testCase = await findOwnedTestCase(testCaseId, actor);
+    // Re-checked per run: the allowlist may have changed since the case was
+    // created.
+    assertTargetAllowedHere(testCase.targetSystem.baseUrl);
     const config = applyRunConfigurationOverride(
       testCase.testType,
       testCase.defaultRunConfiguration(),

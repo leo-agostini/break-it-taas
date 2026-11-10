@@ -49,6 +49,14 @@ export default await Env.create(new URL('../', import.meta.url), {
   RUNNER_RUNTIME_CLASS: Env.schema.string.optional(),
   RUNNER_NODE_SELECTOR: Env.schema.string.optional(),
 
+  // Abuse controls for a public deployment. Comma-separated; unset leaves
+  // targets and signup unrestricted (local development).
+  // TARGET_ALLOWED_HOSTS: hosts a load test may hit (`a.example.com`,
+  // `*.example.com`). SIGNUP_ALLOWED_EMAILS: invited addresses
+  // (`ada@example.com`) or domains (`@example.com`).
+  TARGET_ALLOWED_HOSTS: Env.schema.string.optional(),
+  SIGNUP_ALLOWED_EMAILS: Env.schema.string.optional(),
+
   // Kubernetes
   KUBERNETES_NAMESPACE: Env.schema.string.optional(),
   // No default on purpose. Out of cluster, an unset context used to fall back

@@ -9,6 +9,7 @@ import {
 import { whereOwnedBy } from '../models/ownership.js';
 import TestCase from '../models/test_case.js';
 import type TestRun from '../models/test_run.js';
+import { assertTargetAllowedHere } from './target_policy.js';
 import { findOwnedTestCase } from './test_case_access.js';
 import { TestRunService } from './test_run_service.js';
 
@@ -27,6 +28,7 @@ export class TestCaseService {
   ): Promise<{ testCase: TestCase; run: TestRun }> {
     assertActorMayOwn(draft, actor);
     const definition = buildTestCaseDefinition(draft);
+    assertTargetAllowedHere(definition.targetSystem.baseUrl);
 
     return db.transaction(async (trx) => {
       const testCase = TestCase.fromDefinition(definition);
