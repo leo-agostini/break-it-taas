@@ -32,10 +32,12 @@ Os documentos foram iniciados apenas com conhecimento já consolidado no projeto
 - [`03-decisions/ADR-007-adonis-modular-monolith.md`](03-decisions/ADR-007-adonis-modular-monolith.md) — backend como monólito modular MVC em AdonisJS, com núcleo de domínio isolado
 - [`03-decisions/ADR-008-session-auth.md`](03-decisions/ADR-008-session-auth.md) — autenticação por sessão do AdonisJS
 - [`03-decisions/ADR-009-observability-collected-outside-cluster.md`](03-decisions/ADR-009-observability-collected-outside-cluster.md) — observabilidade coletada de fora do cluster, Faro no frontend
+- [`03-decisions/ADR-010-gcp-deployment-topology.md`](03-decisions/ADR-010-gcp-deployment-topology.md) — topologia de deploy na GCP (Autopilot + Cloud Run + Cloud SQL) e cookie de sessão no domínio pai
 
 ## Operação
 
 - [`05-operations/observability.md`](05-operations/observability.md) — como ligar a observabilidade local e o que cada dashboard mostra
+- [`05-operations/deploy-gcp.md`](05-operations/deploy-gcp.md) — deploy passo a passo na GCP (GKE Autopilot para os runners, Cloud Run, Cloud SQL)
 
 ## Documentação específica de módulo
 

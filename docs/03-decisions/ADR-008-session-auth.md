@@ -1,7 +1,10 @@
 # ADR-008: Autenticação por sessão do AdonisJS (substitui ADR-004)
 
 ## Status
-Accepted — substitui o [ADR-004](ADR-004-cross-domain-httponly-cookie-auth.md)
+Accepted — substitui o [ADR-004](ADR-004-cross-domain-httponly-cookie-auth.md).
+Os atributos do cookie em produção (`SameSite=None`, domínios independentes)
+são substituídos pelo [ADR-010](ADR-010-gcp-deployment-topology.md); o mecanismo
+de sessão continua valendo.
 
 ## Data
 2026-10-24
@@ -56,6 +59,10 @@ backend. A mitigação é a mesma de antes — `CORS_ORIGIN` restrito à origem 
 frontend e corpos JSON (`Content-Type: application/json` força preflight, que o
 CORS bloqueia para origens não autorizadas). Se o frontend passar a compartilhar
 domínio com o backend, ligar o CSRF do Shield é o próximo passo.
+
+> Atualização: com o domínio compartilhado do [ADR-010](ADR-010-gcp-deployment-topology.md),
+> a defesa escolhida foi a verificação do header `Origin`, não o token do
+> Shield (que continua desligado); os motivos estão naquele ADR.
 
 ## Tradeoffs
 
