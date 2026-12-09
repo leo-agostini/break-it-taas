@@ -34,11 +34,11 @@ Frontend:
 
 Backend:
 
-- Bun
-- Elysia
-- PostgreSQL com Knex
-- Zod
-- JWT
+- AdonisJS v7 sobre Node.js 24 (monólito modular, veja [`backend-architecture.md`](backend-architecture.md))
+- PostgreSQL com Lucid
+- VineJS
+- Autenticação por sessão (`@adonisjs/auth` + `@adonisjs/session`)
+- Japa
 - Cliente Kubernetes
 - Jobs de runner k6
 

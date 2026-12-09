@@ -36,3 +36,12 @@ roda no host em vez de dentro do cluster porque precisa de um kubeconfig — vej
 - O worker consulta a cada 5 segundos e despacha eventos `TEST_RUN_REQUESTED`.
 - Falhas transitórias de enfileiramento são retentadas; falhas terminais são marcadas como `FAILED`.
 - O Redis é removido do runtime do backend e do stack do compose para este fluxo.
+
+## Observabilidade
+O worker é o único comando ace iniciado com OpenTelemetry (`bin/console.ts`, serviço `breakit-worker`). Fica desligado a menos que `OTEL_SDK_DISABLED=false`, valor que `ops/dev-up.sh` define com `OBSERVABILITY=1`.
+- Traces: um span por evento despachado (`outbox dispatch <type>`), com as consultas do handler e a chamada à API do Kubernetes como filhos. Eventos retentados ou estacionados marcam o span como erro.
+- Métricas (`app/modules/outbox/services/outbox_telemetry.ts`): `breakit_outbox_events_processed_total{type,result}`, `breakit_outbox_dispatch_duration_seconds` e `breakit_outbox_cycles_total{result}`.
+- Logs: retentativas (warn) e eventos estacionados (error) carregam o id e o tipo do evento, e vão para o Loki por OTLP através do transporte OpenTelemetry do pino (`config/logger.ts`).
+- Backlog: `breakit_outbox_events{status}` e `breakit_outbox_oldest_age_seconds{status}` vêm do postgres-exporter lendo a tabela, não do worker, então continuam corretos enquanto ele está parado.
+
+Veja o dashboard Outbox Worker e `docs/05-operations/observability.md`.

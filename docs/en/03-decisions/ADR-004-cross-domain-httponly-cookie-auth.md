@@ -1,7 +1,7 @@
 # ADR-004: httpOnly cookie authentication across independent public domains
 
 ## Status
-Accepted
+Superseded by [ADR-008](ADR-008-session-auth.md) — the mechanism (JWT + refresh) was replaced by AdonisJS sessions; the cross-site cookie posture and the browser limitations recorded here still hold.
 
 ## Context
 

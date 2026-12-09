@@ -7,21 +7,19 @@ Pick a language. Both trees hold the same 23 documents at the same paths.
 
 Language-neutral material sits outside both trees:
 
-- [`ai/prompts/`](ai/prompts/) — reusable prompts for external AI tools (diagram generation, UI scaffolding). These are inputs to *other* tools, written in English, and deliberately not mirrored.
 - [`assets/`](assets/) — shared diagrams and images.
 
 ## Contributing to the docs
 
 **pt-BR is the source of truth.** Write or edit the Portuguese document first,
 then update its English counterpart in the same pull request. `pt-BR/` and `en/`
-must always hold the same set of paths — `npm run docs:check` enforces that.
+must always hold the same set of paths (a mismatch means a translation is missing).
 
 When translating:
 
 - Translate prose and table *cells*.
 - Never translate code blocks, shell commands, file paths, env var names,
-  RF/RNF identifiers, status values (`PENDING`, `SUCCEEDED`, …), ADR filenames,
-  or the TypeScript types in `ai/prompts/v0-frontend-prompt.md`.
+  RF/RNF identifiers, status values (`PENDING`, `SUCCEEDED`, …), or ADR filenames.
 - Keep the two files line-for-line aligned where possible; it makes drift
   obvious in review.
 

@@ -1,0 +1,178 @@
+openapi: 3.1.0
+info:
+  title: Feed API (Break It load-test target)
+  version: 1.0.0
+  description: >
+    One contract, four implementations (node, go, python, rust). Seed data,
+    feed algorithm and caps are defined in SPEC.md; the contract suite in
+    contract/ is the executable version of this file.
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: Instance is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, impl]
+                properties:
+                  status: { const: ok }
+                  impl: { enum: [node, go, python, rust] }
+  /users/{id}:
+    get:
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /feed:
+    get:
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/PositiveInt" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: before
+          in: query
+          description: Only posts with an id lower than this.
+          schema: { $ref: "#/components/schemas/PositiveInt" }
+      responses:
+        "200":
+          description: Newest posts by the users userId follows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [posts, nextBefore]
+                properties:
+                  posts:
+                    type: array
+                    items: { $ref: "#/components/schemas/Post" }
+                  nextBefore:
+                    description: >
+                      The last post's id when the page is full, else null.
+                    oneOf:
+                      - $ref: "#/components/schemas/PositiveInt"
+                      - type: "null"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /posts:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authorId, text]
+              properties:
+                authorId: { $ref: "#/components/schemas/PositiveInt" }
+                text:
+                  type: string
+                  description: 1–280 code points after trimming; stored trimmed.
+      responses:
+        "201":
+          description: The created post.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /posts/{id}:
+    get:
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /posts/{id}/likes:
+    post:
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { $ref: "#/components/schemas/PositiveInt" }
+      responses:
+        "200":
+          description: The post's like count after this like.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [postId, likes]
+                properties:
+                  postId: { $ref: "#/components/schemas/PositiveInt" }
+                  likes: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/PositiveInt" }
+  schemas:
+    PositiveInt: { type: integer, minimum: 1 }
+    User:
+      type: object
+      required: [id, name, followingCount]
+      properties:
+        id: { $ref: "#/components/schemas/PositiveInt" }
+        name: { type: string, examples: [user42] }
+        followingCount: { type: integer, minimum: 0 }
+    Post:
+      type: object
+      required: [id, authorId, authorName, text, likes, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/PositiveInt" }
+        authorId: { $ref: "#/components/schemas/PositiveInt" }
+        authorName: { type: string }
+        text: { type: string }
+        likes: { type: integer, minimum: 0 }
+        createdAt:
+          type: string
+          description: ISO 8601 UTC, millisecond precision.
+          examples: ["2026-01-01T00:07:00.000Z"]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { enum: [INVALID_REQUEST, NOT_FOUND] }
+            message: { type: string }
+  responses:
+    InvalidRequest:
+      description: Malformed id, query or body.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Unknown user or post.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

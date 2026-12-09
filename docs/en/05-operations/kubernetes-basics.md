@@ -87,7 +87,7 @@ A **secret** stores sensitive config values as Kubernetes objects.
 
 Examples:
 - DB URL
-- JWT secret
+- `APP_KEY` (session cookie encryption)
 - runner shared secret
 
 ## RBAC

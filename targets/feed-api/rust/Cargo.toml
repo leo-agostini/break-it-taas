@@ -1,0 +1,16 @@
+[package]
+name = "feed-api-rust"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "Feed API load-test target, Rust implementation. Contract: ../SPEC.md."
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

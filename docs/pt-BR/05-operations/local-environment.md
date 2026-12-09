@@ -6,9 +6,8 @@ peças manualmente. Para a divisão conceitual, veja
 
 ## Pré-requisitos
 
-- Node.js 22+
+- Node.js 24+ (`nvm install && nvm use` lê o `.nvmrc`)
 - npm 11+
-- Bun 1.2+
 - Docker
 - PostgreSQL 16, Docker Compose ou PostgreSQL dentro do cluster
 - kubectl
@@ -58,6 +57,35 @@ Ctrl-C para o worker e deixa todo o resto no ar. Para derrubar:
 
 Passe `SKIP_WORKER=1` se quiser o stack sem o worker acoplado — útil
 quando você preferir rodá-lo do seu editor ou de um depurador.
+
+### Observabilidade (opcional)
+
+```bash
+OBSERVABILITY=1 ./ops/dev-up.sh   # ou: make up-obs
+```
+
+Isso adiciona Grafana (`http://localhost:3002`, `admin`/`admin`), Prometheus,
+Loki, Tempo, Alloy e kube-state-metrics, liga o SDK OpenTelemetry da API e
+constrói o frontend com o Grafana Faro. A pasta **Break It TaaS** no Grafana
+tem cinco dashboards:
+
+- **Services Overview:** requisições da API no último minuto, erros e taxa de
+  erro, latência e CPU/memória/disco/rede por contêiner, além de PostgreSQL e
+  logs.
+- **Test Runners:** contêineres de runner ativos, pendentes, concluídos e
+  falhos, seus recursos e seus logs.
+- **Frontend:** sessões, visualizações de página, exceções, erros de console e
+  de API, e Core Web Vitals.
+- **Outbox Worker:** se o worker está no ar, o backlog do outbox e a idade do
+  evento mais antigo (lidos do PostgreSQL, então continuam corretos com o worker
+  parado), resultados e durações de despacho, o runtime Node.js do worker e seus
+  logs.
+- **Logs Explorer:** todas as fontes de log em um só lugar.
+
+O cluster é lido de fora com uma ServiceAccount somente leitura, então ele
+continua rodando apenas Jobs de runner. Veja o
+[ADR-009](../03-decisions/ADR-009-observability-collected-outside-cluster.md)
+e [`observability.md`](observability.md).
 
 ### Onde cada peça roda
 
@@ -116,12 +144,17 @@ npm --workspace backend run migrate:latest
 
 ### Ambiente do backend
 
-O `backend/.env` alimenta o worker executado no host e a suíte de integração. Copie
-o `backend/.env.example` e preencha os segredos. Valores obrigatórios:
+O `backend/.env` alimenta a API/worker executados no host e a suíte de integração. Copie
+o `backend/.env.example`, gere o `APP_KEY` com `node ace generate:key` (dentro de
+`backend/`) e preencha os segredos. Valores obrigatórios:
 
 ```bash
-JWT_SECRET=...
-JWT_REFRESH_SECRET=...
+PORT=3001
+HOST=0.0.0.0
+LOG_LEVEL=info
+APP_KEY=...
+APP_URL=http://localhost:3001
+SESSION_DRIVER=cookie
 RUNNER_SHARED_SECRET=...
 RUNNER_CALLBACK_BASE_URL=http://<kind-gateway>:3001
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/app
@@ -129,14 +162,13 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/app
 
 Valores opcionais:
 
-- `PORT` tem padrão `3001`.
 - `KUBERNETES_CONTEXT` não tem padrão e precisa ser definido (`kind-taas-dev` localmente). O worker falha na inicialização em vez de despachar Jobs silenciosamente para o contexto atual do kubectl. O `dev-up.sh` o define para você.
 - `KUBERNETES_NAMESPACE` tem padrão `app`.
-- `KUBERNETES_QUEUE_ENDPOINT` é opcional.
 - `RUNNER_IMAGE` tem padrão `breakit-k6-runner:local`.
 - `RUNNER_RUNTIME_CLASS` e `RUNNER_NODE_SELECTOR` ficam vazios localmente; clusters gerenciados os usam para fixar os pods de runner (ex.: GKE Sandbox: `gvisor` com `sandbox.gke.io/runtime=gvisor`).
-- `JWT_ACCESS_TTL` tem padrão `15m`, e `JWT_REFRESH_TTL` tem padrão `7d`.
-- `CORS_ORIGIN` tem padrão `*`, `COOKIE_SECURE` tem padrão `false`, `COOKIE_SAMESITE` tem padrão `Lax`, e `COOKIE_DOMAIN` não é definido.
+- `CORS_ORIGIN` tem padrão `*` (reflete a origem da requisição; só para desenvolvimento local) e aceita uma allowlist separada por vírgulas em produção.
+- `SESSION_SAMESITE` tem padrão `lax` e `SESSION_SECURE` fica ligado em produção; deploys entre domínios usam `SESSION_SAMESITE=none` (veja o ADR-008).
+- Os testes leem `backend/.env.test` por cima do `.env`; ele aponta para um banco `app_test` separado, que a suíte funcional cria e migra.
 
 
 ## Rodar o Frontend

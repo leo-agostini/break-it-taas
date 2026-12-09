@@ -2,13 +2,13 @@
 
 Break It TaaS is a test-as-a-service application for defining load test cases, dispatching Kubernetes runner jobs, hitting a target API, and collecting signed runner callbacks/results.
 
-The repository is an npm workspace: `backend/` (Bun + Elysia API and outbox worker), `frontend/` (React 19 + React Router 7), and `ops/` (scripts for the local Kubernetes workflow).
+The repository is an npm workspace: `backend/` (AdonisJS v7 API and outbox worker, on Node.js 24), `frontend/` (React 19 + React Router 7), and `ops/` (scripts for the local Kubernetes workflow).
 
 Almost everything runs in Docker Compose. Only two things live outside it: the **outbox worker** runs on your host because it dispatches Kubernetes Jobs and needs your kubeconfig, and the **k6 runner Jobs** run in a local [kind](https://kind.sigs.k8s.io/) cluster named `taas-dev`.
 
 ## Quick Start
 
-Requires Node.js 22+, npm 11+, Bun 1.2+, Docker, kubectl, kind, and curl.
+Requires Node.js 24+, npm 11+, Docker, kubectl, kind, and curl.
 
 ```bash
 npm install
@@ -48,7 +48,7 @@ language trees. Portuguese is canonical; English is the translation.
 Useful entry points:
 
 - [`en/02-architecture/system-overview.md`](docs/en/02-architecture/system-overview.md) — what the system is and what it is built with
-- [`en/02-architecture/backend-architecture.md`](docs/en/02-architecture/backend-architecture.md) — Clean Architecture layering
+- [`en/02-architecture/backend-architecture.md`](docs/en/02-architecture/backend-architecture.md) — AdonisJS modular MVC monolith with an isolated domain core
 - [`en/02-architecture/frontend-architecture.md`](docs/en/02-architecture/frontend-architecture.md) — feature-based/vertical-slice frontend
 - [`en/03-decisions/ADR-005-kind-over-k3d-for-local-cluster.md`](docs/en/03-decisions/ADR-005-kind-over-k3d-for-local-cluster.md) — why kind
 - [`en/05-operations/kubernetes-basics.md`](docs/en/05-operations/kubernetes-basics.md) — project-focused Kubernetes primer

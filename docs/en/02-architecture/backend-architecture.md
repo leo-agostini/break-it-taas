@@ -1,109 +1,142 @@
 # Backend Architecture
 
-> This document describes the architecture **as already implemented** in `backend/src`, derived from the source code (it is not a proposal). It serves as a reference for AI agents and new contributors.
+> This document describes the architecture **as already implemented** in `backend/`, derived from the source code (it is not a proposal). It serves as a reference for AI agents and new contributors. The decision and its alternatives are in [ADR-007](../03-decisions/ADR-007-adonis-modular-monolith.md).
 
 ## Overview
 
-The backend follows **Clean Architecture / Ports & Adapters**, with three layers and a strict dependency rule: `infra` depends on `application`, `application` depends on `domain`, and **`domain` depends on nothing**. No inner layer knows about an outer layer.
+The backend is an **AdonisJS v7 modular MVC monolith** (Node.js 24). The code is split by **business module**, not by technical layer; inside each module there are Adonis-style controllers, models, services, and validators, plus a `domain/` folder with the business rules in plain TypeScript.
 
 ```
-backend/src/
-  domain/        # pure business rules, no I/O, no HTTP, no framework
-  application/   # use cases, orchestration, ports (interfaces)
-  infra/         # concrete adapters: HTTP (Elysia), DB (Knex), queue (k8s), config
-  tests/         # mirrors the structure above
+backend/
+  adonisrc.ts            providers, preloads, test suites
+  start/env.ts           validated environment variable schema (single source of configuration)
+  start/kernel.ts        middleware stacks (cors, bodyparser, session, auth)
+  start/routes.ts        only imports each module's routes.ts
+  config/                app, database (pg), session, auth, cors, hash (argon2), bodyparser
+  providers/app_provider.ts   binds ports to implementations (TestRunQueue → Kubernetes)
+  commands/              Ace commands: outbox:work (worker)
+  database/migrations/   Lucid migrations
+  app/
+    exceptions/handler.ts     turns any exception into an HTTP response
+    middleware/               auth, force JSON, container bindings
+    modules/
+      shared/        domain/ (errors, types, ids), http/ (error mapping, actor, serialization), health
+      identity/      users, organizations, session
+      load_testing/  test cases, test runs, results, metrics, runner callback
+      runner/        Kubernetes adapter + TestRunQueue port + HMAC signature
+      outbox/        transactional outbox
+  tests/{unit,functional,integration}/
 ```
 
-Runtime: **Bun**. HTTP framework: **Elysia**. Database: **PostgreSQL** via **Knex** (query builder + migrations, no ORM). Execution queue: **Kubernetes Jobs** via the official client. Authentication: **JWT** (access + refresh) with httpOnly cookies.
+Database: **PostgreSQL** via **Lucid**. Execution queue: **Kubernetes Jobs** via the official client. Authentication: **Adonis session** in an `httpOnly` cookie ([ADR-008](../03-decisions/ADR-008-session-auth.md)). Tests: **Japa**.
 
-There are two entry processes, both reading from the same `domain`/`application`:
+There are two entry processes, both on the same code:
 
-- `src/index.ts` — Elysia HTTP server (public, protected, and internal API).
-- `src/worker.ts` — standalone worker that dispatches outbox events by polling (`OutboxDispatcherWorker`, 5s interval), without depending on the HTTP process.
+- `node bin/server.js` (dev: `node ace serve --hmr`) — HTTP server.
+- `node ace outbox:work` — a worker that polls and dispatches outbox events (5 s, batches of 50), independent of the HTTP process. It runs on the host because it creates Jobs and needs a kubeconfig ([ADR-006](../03-decisions/ADR-006-compose-first-local-environment.md)).
 
-## The `domain/` layer
+## Anatomy of a module
 
-Contains business rules only, with no dependency on protocol, framework, or infrastructure.
+```
+modules/load_testing/
+  domain/        pure rules: value objects, policies, lifecycle, projections
+  models/        Lucid models (persistence + methods that apply the domain)
+  services/      module operations; open transactions, orchestrate models and domain
+  validators/    VineJS schemas (request structure)
+  controllers/   thin: validate, call a service, return a presenter
+  presenters/    build the response body field by field
+  routes.ts      the only URLs the module knows about
+```
 
-- `entities/` — `User`, `Organization`, `TestCase`, `TestRun`, `OutboxEvent`. Entities expose state-transition methods (e.g. `TestRun.create()`, `run.queue()`).
-- `vos/` (value objects) — `LoadProfile`, `Stage`, `Step`, `ThresholdPolicy`, `ExecutionPolicy`, `AuthStrategy`, `TargetSystem`. They model the load test in an **engine-agnostic** way (see [ADR-002](../03-decisions/ADR-002-domain-model-independent-from-k6.md)): mapping to k6 happens only at the infrastructure edge.
-- `errors/` — `BaseError` and custom errors (`NotFoundError`, `AuthorizationError`, `ValidationError`, etc.) carry only `code`, `message`, `description`, `help` — **no `httpStatus`** (see [ADR-003](../03-decisions/ADR-003-error-boundary-and-http-mapping.md)).
-- `events/` — domain payloads (`TestRunEvents`, `outbox-event-map.ts`) published through the outbox.
-- `services/` — domain rules that do not belong to a single entity (e.g. `load-profile-compatibility-policy.ts`, `password-hasher.ts`).
-
-Rule of thumb: if a file in `domain/` needs to import something from `infra/` or an HTTP library, that is a sign of a layer leak.
-
-## The `application/` layer
-
-Orchestrates use cases by combining domain entities with **ports** (interfaces) that infrastructure implements.
-
-- `use-cases/` — one file per use case (`CreateNewTestRunUseCase`, `CompleteTestRunFromCallbackUseCase`, `LoginUserUseCase`, etc.), each with a single public `execute()` method. A use case receives repositories/ports through **constructor injection** and knows nothing about Elysia, Knex, or Kubernetes — only the interfaces in `ports/` and `repositories/`.
-- `ports/` — interfaces that infrastructure implements: `UnitOfWork` (transaction), `TestRunQueue` (run publishing), `ActorContext` (authenticated user identity).
-- `repositories/` — persistence interfaces (`TestCaseRepository`, `TestRunRepository`, `OutboxRepository`, `UserRepository`, `ResultRepository`, `TestRunMetricsRepository`). The concrete implementation (Knex) lives in `infra/db/repositories/`.
-- `services/` — application services that span use cases, e.g. `JwtAuthService`.
-- `validators/` — use-case-specific input validation.
-- `projections/` — data transformation for reads (e.g. `normalize-k6-result-metrics.ts` normalizes raw k6 metrics into the report format).
-- `errors/http-error-mapper.ts` — the single place that translates a domain error into an HTTP status. See `domain-boundaries.md`.
-- `workers/outbox-dispatcher-worker.ts` — the worker logic (independent of the polling loop, which lives in `src/worker.ts`).
-
-A typical use case follows this shape (`create-new-test-run.ts`):
+A typical flow (`POST /api/test-cases`):
 
 ```ts
-export class CreateNewTestRunUseCase {
-  constructor(
-    private unitOfWork: UnitOfWork,
-    private testCaseRepository: TestCaseRepository,
-    private testRunRepository: TestRunRepository,
-    private outboxRepository: OutboxRepository,
-  ) {}
+// controllers/test_cases_controller.ts
+async store(ctx: HttpContext) {
+  const payload = await ctx.request.validateUsing(createTestCaseValidator); // Vine: structure
+  const { testCase, run } = await this.testCases.create(payload, actorOf(ctx));
+  ctx.response.status(201);
+  return { testCaseId: testCase.id, testRunId: run.id };
+}
 
-  async execute(testCaseId: UUID, actor: ActorContext): Promise<TestRun> {
-    // 1. load and validate domain/authorization rules
-    // 2. open a transaction via UnitOfWork
-    // 3. persist the entity + enqueue an OutboxEvent in the SAME transaction
-    // 4. return the domain entity (not an HTTP DTO)
-  }
+// services/test_case_service.ts
+async create(draft, actor) {
+  assertActorMayOwn(draft, actor);                       // domain
+  const definition = buildTestCaseDefinition(draft);     // domain: cross-field rules
+  return db.transaction(async (trx) => {
+    const testCase = TestCase.fromDefinition(definition);
+    testCase.useTransaction(trx);
+    await testCase.save();
+    const run = await this.runs.request(testCase.id, trx); // QUEUED run + outbox event, same transaction
+    return { testCase, run };
+  });
 }
 ```
 
-The **Transactional Outbox** pattern (see [ADR-001](../03-decisions/ADR-001-transactional-outbox.md)) guarantees that the state change and the event publication never become inconsistent: both happen in the same database transaction; `worker.ts` dispatches the pending events asynchronously.
+Services receive dependencies through **constructor injection** (`@inject()`), resolved by the Adonis container.
 
-## The `infra/` layer
+## The domain core (`modules/*/domain/`)
 
-Concrete implementations of the ports/interfaces defined in `application/`.
+What was kept isolated from the framework, and why:
 
-- `http/` — Elysia adapter:
-  - `container.ts` — **composition root**: instantiates repositories, services, and use cases and assembles the `AppContainer` (manual constructor DI, no DI framework).
-  - `routes/` — `public-routes.ts`, `protected-routes.ts` (authentication required via `authenticator.ts`), `internal-routes.ts` (runner callback, authenticated by HMAC signature).
-  - `controllers/` — thin functions that receive `AppContainer` and delegate to the use case's `execute()`; they contain no business logic.
-  - `middlewares/authenticator.ts` — extracts and validates the JWT from header/cookie, produces an `ActorContext`.
-  - `security/runner-callback-signature.ts` — validates the HMAC of the k6 runner callback (see [hmac-explained.md](hmac-explained.md)).
-- `db/` — Knex adapter: `knex.ts` (connection), `knex-unit-of-work.ts` (implements `UnitOfWork`), `repositories/knex-*.ts` (implement the `application/repositories` interfaces), `migrations/`.
-- `k8s/kubernetes-job-client.ts` — creates/watches the Kubernetes Jobs that run the k6 runner.
-- `queue/kubernetes-test-run-queue.ts` — implements `TestRunQueue`, translating a domain `TestRun` into a Kubernetes Job.
-- `config/env.ts` — environment variable reading and validation (single source of configuration).
+- **`load_testing/domain/vos/`** — `LoadProfile`, `Stage`, `Step`, `ThresholdPolicy`, `ExecutionPolicy`, `AuthStrategy`, `TargetSystem`. They model the load test in an **engine-agnostic** way ([ADR-002](../03-decisions/ADR-002-domain-model-independent-from-k6.md)); the mapping to k6 happens only in the runner.
+- **`load_testing/domain/test_case_definition.ts`** — `buildTestCaseDefinition` applies the rules that span several fields: preset × explicit profile, test type ↔ load mode compatibility, BREAKPOINT requirements, a timeout long enough for the profile's duration. `assertActorMayOwn` defines who may own a test case.
+- **`load_testing/domain/test_run_status.ts`** — the `TestRun` lifecycle as pure transitions; the `TestRun` model only applies the result and stamps timestamps.
+- **`load_testing/domain/k6_result_metrics.ts`** — normalizes the raw k6 summary into report metrics.
+- **`outbox/domain/`** — event catalog and retry policy with exponential backoff.
+- **`identity/domain/`** — password policy and profile invariants.
+- **`shared/domain/`** — `BaseError` and custom errors (`NotFoundError`, `ValidationError`, ...), which carry only `code`, `message`, `description`, `help` — **no HTTP status** ([ADR-003](../03-decisions/ADR-003-error-boundary-and-http-mapping.md)).
 
-### Authentication across independent domains
+Rule of thumb: a file in `domain/` does not import `@adonisjs/*`, models, services, or anything that does I/O. It may import another module's `domain/`.
 
-`JwtAuthService` issues an `access_token` (15 min) and a `refresh_token` (7 days) as `httpOnly` cookies (`infra/http/cookies.ts`); `authenticateRequest` (`infra/http/middlewares/authenticator.ts`) accepts either the cookie or an `Authorization: Bearer` header. Because the frontend is published on a different public domain from the backend (with no shared ingress unifying the two origins), these cookies must be configured for cross-site use: `COOKIE_SAMESITE=None`, `COOKIE_SECURE=true`, and `CORS_ORIGIN` pinned to the frontend's real origin (never `*`, which exists only as a local-dev convenience — `index.ts` reflects the request's `Origin` only when `CORS_ORIGIN` is left as `*`). `COOKIE_DOMAIN` stays unset, since frontend and backend do not share a parent domain. The full decision and the accepted tradeoff (Safari blocks third-party cookies by default) are in [ADR-004](../03-decisions/ADR-004-cross-domain-httponly-cookie-auth.md).
+## Module boundaries
+
+- Dependency graph, with no cycles: `identity → shared`; `load_testing → outbox, runner, shared`; `outbox → shared`; `runner → shared`.
+- A module uses another **only** through its `services/` or `domain/` (and `runner` through the `TestRunQueue` port). It never imports another module's models or controllers.
+- `runner` defines its own input types (`RunnerJob`), structural and JSON-shaped, so it does not depend on the `load_testing` domain.
+- `outbox` does not know what an event means: the `outbox:work` command registers, for each type, the consuming module's handler (`test-run.requested` → `load_testing`'s `RunDispatchService`).
+
+## Errors and HTTP
+
+`app/exceptions/handler.ts` delegates to `#modules/shared/http/error_mapper`, **the single point** that turns an error into an HTTP status. Framework errors are folded into the same body `{ error: { code, message, description?, help? } }`:
+
+| Source                                        | Status | `code`                  |
+|-----------------------------------------------|--------|-------------------------|
+| `ValidationError` / VineJS failure            | 422    | `VALIDATION_ERROR`      |
+| `AuthenticationError` / no session / invalid login | 401 | `AUTHENTICATION_ERROR` |
+| `AuthorizationError`                          | 403    | `AUTHORIZATION_ERROR`   |
+| `NotFoundError`                               | 404    | `NOT_FOUND`             |
+| `InvariantViolationError`                     | 409    | `INVARIANT_VIOLATION`   |
+| unknown route                                 | 404    | body `{ status: 'not_found' }` |
+| anything else                                 | 500    | `INTERNAL_SERVER_ERROR` |
+
+Only 5xx responses are logged as errors.
+
+## Authentication and the runner callback
+
+- Routes under `/api/test-cases` and `/api/test-runs` use `middleware.auth()` (session guard). `actorOf(ctx)` turns the session user into an `ActorContext` before any service is called.
+- `POST /api/internal/test-runs/callback` does not use the session: it is authenticated by an **HMAC over the exact request bytes** (`request.raw()`, kept by the bodyparser), verified before the body is used for anything ([hmac-explained.md](hmac-explained.md)).
 
 ## End-to-end flow: creating and running a `TestRun`
 
-1. An authenticated client calls `POST /api/test-runs/:testCaseId` (`protected-routes.ts`).
-2. `createTestRunController` delegates to `CreateNewTestRunUseCase.execute()`.
-3. The use case validates ownership of the `TestCase`, creates the `TestRun` entity (`status: queued`) and an `OutboxEvent`, and persists both in the same transaction (`UnitOfWork`).
-4. `OutboxDispatcherWorker` (the `worker.ts` process) polls the outbox, finds the pending event, and uses `KubernetesTestRunQueue.publish()` to create a Kubernetes Job via `KubernetesJobClient`.
-5. The k6 runner, once finished, calls the internal callback (`internal-routes.ts`), authenticated by HMAC.
-6. `CompleteTestRunFromCallbackUseCase` persists the result, normalizes metrics (`normalize-k6-result-metrics.ts`), and updates the `TestRun` status.
-7. The client queries `GET /api/test-runs/:testRunId/report`, served by `GetTestRunReportUseCase`.
+1. An authenticated client calls `POST /api/test-runs/:testCaseId` (or creates a test case, which already produces the first run).
+2. `TestRunService` checks ownership of the test case, creates the `TestRun` (`QUEUED`), and writes a `test-run.requested` event to the outbox **in the same transaction** ([ADR-001](../03-decisions/ADR-001-transactional-outbox.md)).
+3. `outbox:work` claims pending events with `for update skip locked` and calls `RunDispatchService`, which publishes the run through `TestRunQueue` (the `KubernetesTestRunQueue` implementation) and marks the run `RUNNING`. Failures go back to `PENDING` with backoff; after 8 attempts the event becomes `FAILED`.
+4. The k6 runner, when it finishes, calls the signed internal callback.
+5. `RunCompletionService` completes the run (repeated callbacks are accepted with no effect) and stores the raw result and the normalized metrics projection.
+6. The client reads `GET /api/test-runs/:testRunId/report`.
 
-## Tests (`src/tests/`)
+## Tests (`backend/tests/`)
 
-The test tree mirrors `domain/`, `application/` (via `use-cases/`), and `infra/`. Use cases are tested with **in-memory repositories** (`tests/mocks/in-memory-*-repository.ts`), which is only possible because use cases depend on interfaces, never on Knex implementations. There is an integration test (`tests/integration/test-run-cluster-flow.spec.ts`) that exercises the outbox → Kubernetes Job flow.
+- `unit/` — the domain core and the `runner` adapter (Job manifest, scheduling, HMAC, k8s client). No database.
+- `functional/` — real HTTP requests against the test server and Postgres in a separate **`app_test`** database (`.env.test`), created and migrated automatically; tables truncated between tests. The outbox dispatcher is tested with a fake `TestRunQueue` via `container.swap`.
+- `integration/` — the full flow against the `ops/dev-up.sh` environment (API → outbox → worker → Job in kind → callback). Only runs with `RUN_CLUSTER_INTEGRATION=1` (`npm run smoke`).
 
 ## Rules for new code
 
-- A new use case goes in `application/use-cases/`, receives dependencies through the constructor (never instantiates a Knex repository directly), and does not reference Elysia.
-- A new form of persistence or queueing is a new implementation of an existing interface in `application/ports/` or `application/repositories/`, placed under `infra/`.
-- Business errors are thrown as subclasses of `BaseError` in `domain/errors/`; mapping to HTTP is the exclusive responsibility of `application/errors/http-error-mapper.ts` — never `set.status` directly in a use case.
-- Any state change that must trigger an asynchronous effect (queue, notification) uses the outbox pattern: persist state + event in the same transaction, never "fire-and-forget" side effects inside the use case.
+- New code goes in the module that owns the concept. If there is no clear owner, discuss before creating a module.
+- A business rule that can be expressed without a database goes in `domain/`, with a unit test; the model or service calls it.
+- Controllers contain no business rules and do not access models directly: they validate, call a service, and return a presenter.
+- Business errors are subclasses of `BaseError` in `shared/domain/errors.ts`; mapping to HTTP is solely the `error_mapper`'s job — never `response.status()` to signal an error inside a service.
+- Any state change that must trigger an asynchronous effect uses the outbox: `OutboxService.enqueue(event, trx)` in the change's transaction, never "fire-and-forget" side effects.
+- New implementations of ports (e.g., another execution queue) are registered in `providers/app_provider.ts`.

@@ -6,12 +6,12 @@ This file guides Codex (and other AI agents reading this repo) when working in *
 
 Break It TaaS is a test-as-a-service application for defining load test cases, dispatching Kubernetes runner jobs, hitting a target API, and collecting signed runner callbacks/results. It's an npm workspace:
 
-- `backend/` — Bun + Elysia API and outbox worker, Clean Architecture (`domain/` → `application/` → `infra/`). See [docs/02-architecture/backend-architecture.md](docs/02-architecture/backend-architecture.md).
-- `frontend/` — React 19 + React Router 7 + Vite, feature-based/vertical-slice architecture, SWR + Jotai, client-side only. See [docs/02-architecture/frontend-architecture.md](docs/02-architecture/frontend-architecture.md).
+- `backend/` — AdonisJS v7 (Node 24) API and outbox worker, a modular monolith in MVC style: `app/modules/<module>/` with controllers, Lucid models, services, Vine validators, and a framework-free `domain/` core. See [docs/pt-BR/02-architecture/backend-architecture.md](docs/pt-BR/02-architecture/backend-architecture.md) and [ADR-007](docs/pt-BR/03-decisions/ADR-007-adonis-modular-monolith.md).
+- `frontend/` — React 19 + React Router 7 + Vite, feature-based/vertical-slice architecture, SWR + Jotai, client-side only. See [docs/pt-BR/02-architecture/frontend-architecture.md](docs/pt-BR/02-architecture/frontend-architecture.md).
 - `ops/` — local environment scripts. `./ops/dev-up.sh` (or `make up`) is the single entrypoint: it creates the kind cluster `taas-dev` (context `kind-taas-dev`), builds and loads the k6 runner image, brings up the Docker Compose stack, and runs the outbox worker on the host.
-- `docs/` — formal documentation trail (context, product, architecture, decisions, quality, operations). See [docs/README.md](docs/README.md) for the index. Most docs are written in Portuguese (this is an academic project deliverable) — keep new entries in `docs/00-context` through `docs/05-operations` in Portuguese to stay consistent.
+- `docs/` — formal documentation trail (context, product, architecture, decisions, quality, operations). See [docs/README.md](docs/README.md) for the index. The docs are bilingual: `docs/pt-BR/` is the canonical tree (this is an academic project deliverable) and `docs/en/` mirrors it. Write or edit the Portuguese document first, then update its English counterpart; both trees must hold the same set of paths.
 
-Read the two architecture documents above before making non-trivial changes to either app — they describe the layering and the dependency-direction rules (top-down, no cycles) that both codebases must follow.
+Read the two architecture documents above before making non-trivial changes to either app — they describe the module boundaries and the dependency-direction rules (no cycles; backend `domain/` folders never import the framework) that both codebases must follow.
 
 ## Where things run
 
@@ -22,25 +22,26 @@ The cluster runs **only** k6 runner Jobs. Everything else is outside it:
 - kind cluster `taas-dev` — runner Jobs, namespace `app`
 
 Runner pods reach the host through the kind network gateway (usually `172.18.0.1`),
-never `localhost`. See [ADR-006](docs/03-decisions/ADR-006-compose-first-local-environment.md).
+never `localhost`. See [ADR-006](docs/pt-BR/03-decisions/ADR-006-compose-first-local-environment.md).
 
 ## Commands
 
 Run from the repo root unless noted:
 
 - `npm install` — install all workspaces
-- `./ops/dev-up.sh` (or `make up`) — start the whole environment and run the worker
+- `./ops/dev-up.sh` (or `make up`) — start the whole environment and run the worker; `OBSERVABILITY=1` (or `make up-obs`) adds Grafana on :3002 plus API/browser telemetry (see [ADR-009](docs/pt-BR/03-decisions/ADR-009-observability-collected-outside-cluster.md))
 - `./ops/dev-down.sh` (or `make down`) — stop it; `--cluster` also deletes the cluster
 - `npm run smoke` — end-to-end check, requires `dev-up.sh` running
 - `npm run dev` — run backend + frontend in parallel (turbo)
 - `npm run lint` / `npm run format` / `npm run typecheck` — across all workspaces (biome + tsc)
-- `npm --workspace backend run test` — backend unit/use-case tests (Bun test runner)
+- `npm --workspace backend run test` — backend `unit` (no DB) and `functional` (Postgres `app_test`) Japa suites; `test:unit` runs only the former
+- `npm --workspace backend run worker:dev` — run the outbox worker (`node ace outbox:work`); the backend needs Node 24 (`nvm use`)
 - `npm --workspace backend run migrate:latest` — run DB migrations
 - `npm --workspace frontend run typecheck` — includes `react-router typegen`
 
 ## Skills
 
-This repo ships project skills in [.Codex/skills/](.Codex/skills/) (one directory per skill, each with a `SKILL.md`) and mirrors them for OpenCode in `.opencode/skills/`. Codex auto-discovers `.Codex/skills/*/SKILL.md` — invoke the matching skill via the `Skill` tool instead of improvising a workflow when a task matches one of these:
+This repo ships project skills in [.agents/skills/](.agents/skills/) (one directory per skill, each with a `SKILL.md`) and mirrors them for Claude Code in [.claude/skills/](.claude/skills/) — keep both copies in sync. Codex auto-discovers `.agents/skills/*/SKILL.md` — use the matching skill instead of improvising a workflow when a task matches one of these:
 
 | Situation | Skill |
 |---|---|
@@ -70,14 +71,10 @@ Do not partially apply a skill's workflow — follow it through, or skip it if i
 
 ## Subagents
 
-Defined in [.Codex/agents/](.Codex/agents/), mirrored for OpenCode in `.opencode/agents/`:
+Defined in [.codex/agents/](.codex/agents/), mirrored for Claude Code in [.claude/agents/](.claude/agents/):
 
 - `code-reviewer` — correctness, readability, architecture, security, performance review before merge.
 - `security-auditor` — vulnerability detection, threat modeling, hardening.
 - `test-engineer` — test strategy, test writing, coverage analysis.
 
 These are personas invoked by the user or by a slash command; they don't invoke each other. The one multi-agent pattern in this repo is parallel fan-out with a merge step (e.g. running the three agents above concurrently and synthesizing their reports) — don't build a "router" persona that decides which other persona to call.
-
-## AI-facing resources
-
-- [docs/ai/prompts/](docs/ai/prompts/) — reusable prompts for external AI tools (architecture/sequence diagram generation, v0 frontend scaffolding). These are inputs to *other* tools, not instructions for Codex.
