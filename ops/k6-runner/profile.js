@@ -192,10 +192,14 @@ export const buildThresholds = (thresholdPolicy = {}) => {
     thresholds.http_req_failed = [wrap(`rate<${thresholdPolicy.maxErrorRate}`)];
   }
   if (typeof thresholdPolicy.maxP95ResponseTimeMs === 'number') {
-    durationExpressions.push(wrap(`p(95)<${thresholdPolicy.maxP95ResponseTimeMs}`));
+    durationExpressions.push(
+      wrap(`p(95)<${thresholdPolicy.maxP95ResponseTimeMs}`),
+    );
   }
   if (typeof thresholdPolicy.maxP99ResponseTimeMs === 'number') {
-    durationExpressions.push(wrap(`p(99)<${thresholdPolicy.maxP99ResponseTimeMs}`));
+    durationExpressions.push(
+      wrap(`p(99)<${thresholdPolicy.maxP99ResponseTimeMs}`),
+    );
   }
   if (durationExpressions.length > 0) {
     thresholds.http_req_duration = durationExpressions;
@@ -251,7 +255,8 @@ export const resolveBreakingPoint = (loadProfile, elapsedSeconds) => {
 
   for (const stage of stages) {
     const target = Math.max(0, Number(stage.target || 0));
-    const stageSeconds = Math.max(1, Number(stage.duration || 1)) * secondsPerUnit;
+    const stageSeconds =
+      Math.max(1, Number(stage.duration || 1)) * secondsPerUnit;
 
     if (remaining < stageSeconds) {
       const progress = remaining / stageSeconds;
@@ -275,3 +280,36 @@ export const thresholdsBreached = (summary) => {
     );
   });
 };
+
+/**
+ * Seconds at the start of a CONSTANT run that are warmup: tagged
+ * `phase:warmup` and left out of the measured sub-metrics. 0 for every other
+ * profile, so nothing changes for runs that do not ask for one.
+ */
+export const resolveWarmupSeconds = (loadProfile) => {
+  if (!loadProfile || loadProfile.mode !== 'CONSTANT') return 0;
+  const config = loadProfile.config || {};
+  const warmup = Number(config.warmupSeconds || 0);
+  const total = Number(
+    toK6Duration(config.duration, config.timeUnit).slice(0, -1),
+  );
+  return Number.isFinite(warmup) && warmup > 0 && warmup < total ? warmup : 0;
+};
+
+export const resolvePhase = (elapsedMs, warmupSeconds) =>
+  elapsedMs < warmupSeconds * 1000 ? 'warmup' : 'measure';
+
+/**
+ * Always-passing thresholds on the measured window. k6 only exports a tagged
+ * sub-metric in the summary when something refers to it, and these never
+ * fail or abort the run.
+ */
+export const buildMeasureThresholds = (warmupSeconds) =>
+  warmupSeconds > 0
+    ? {
+        'http_reqs{phase:measure}': ['count>=0'],
+        'http_req_failed{phase:measure}': ['rate>=0'],
+        'http_req_duration{phase:measure}': ['max>=0'],
+        'http_req_waiting{phase:measure}': ['max>=0'],
+      }
+    : {};

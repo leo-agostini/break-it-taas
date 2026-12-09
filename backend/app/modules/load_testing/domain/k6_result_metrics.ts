@@ -72,6 +72,17 @@ const readMetric = (
   return asRecord(metrics[metricName]);
 };
 
+const MEASURE_TAG = '{phase:measure}';
+
+/** The warmup-free variant of a metric when the runner exported one. */
+const measuredName = (
+  metrics: Record<string, unknown>,
+  metricName: string,
+): string => {
+  const tagged = `${metricName}${MEASURE_TAG}`;
+  return tagged in metrics ? tagged : metricName;
+};
+
 const getMetricValue = (
   metrics: Record<string, unknown>,
   metricName: string,
@@ -161,8 +172,27 @@ export const normalizeK6ResultMetrics = (args: {
   const { requestedRate, requestedVus } = requestedLoad(args.loadProfile);
   const requestedTimeUnit = String(loadConfig.timeUnit ?? 'SECONDS');
 
-  const achievedRps = getMetricValue(metrics, 'http_reqs', 'rate');
-  const totalRequests = getMetricValue(metrics, 'http_reqs', 'count');
+  // With a warmup the runner tags requests by phase and exports the measured
+  // window as `<metric>{phase:measure}`. Prefer it so warmup requests do not
+  // skew latency, errors or throughput; runs without a warmup use the plain
+  // metrics exactly as before.
+  const reqsName = measuredName(metrics, 'http_reqs');
+  const durationName = measuredName(metrics, 'http_req_duration');
+  const failedName = measuredName(metrics, 'http_req_failed');
+  const waitingName = measuredName(metrics, 'http_req_waiting');
+  const measureSeconds = asNumber(execution.measureSeconds);
+  const measuredCount = getMetricValue(metrics, reqsName, 'count');
+
+  // k6 divides a tagged counter by the whole test duration, so under a warmup
+  // the throughput is recomputed over the measured window.
+  const achievedRps =
+    reqsName !== 'http_reqs' &&
+    typeof measuredCount === 'number' &&
+    typeof measureSeconds === 'number' &&
+    measureSeconds > 0
+      ? measuredCount / measureSeconds
+      : getMetricValue(metrics, reqsName, 'rate');
+  const totalRequests = measuredCount;
   const droppedIterations = getMetricValue(
     metrics,
     'dropped_iterations',
@@ -171,32 +201,28 @@ export const normalizeK6ResultMetrics = (args: {
   // Flat exports name this field `value`; the nested handleSummary shape calls
   // the same number `rate`.
   const failureRate = pickFirstNumber(
-    getMetricValue(metrics, 'http_req_failed', 'value'),
-    getMetricValue(metrics, 'http_req_failed', 'rate'),
+    getMetricValue(metrics, failedName, 'value'),
+    getMetricValue(metrics, failedName, 'rate'),
   );
   const successRate =
     typeof failureRate === 'number'
       ? Math.max(0, Math.min(1, 1 - failureRate))
       : undefined;
   const p95Ms = pickFirstNumber(
-    getMetricPercentile(metrics, 'http_req_duration', 'p(95)'),
-    getMetricPercentile(metrics, 'http_req_duration', 'p(90)'),
-    getMetricPercentile(metrics, 'http_req_duration', 'med'),
+    getMetricPercentile(metrics, durationName, 'p(95)'),
+    getMetricPercentile(metrics, durationName, 'p(90)'),
+    getMetricPercentile(metrics, durationName, 'med'),
   );
   const p99Ms = pickFirstNumber(
-    getMetricPercentile(metrics, 'http_req_duration', 'p(99)'),
-    getMetricPercentile(metrics, 'http_req_duration', 'p(95)'),
-    getMetricValue(metrics, 'http_req_duration', 'max'),
+    getMetricPercentile(metrics, durationName, 'p(99)'),
+    getMetricPercentile(metrics, durationName, 'p(95)'),
+    getMetricValue(metrics, durationName, 'max'),
   );
   const medianMs = pickFirstNumber(
-    getMetricPercentile(metrics, 'http_req_duration', 'med'),
-    getMetricPercentile(metrics, 'http_req_duration', 'p(90)'),
+    getMetricPercentile(metrics, durationName, 'med'),
+    getMetricPercentile(metrics, durationName, 'p(90)'),
   );
-  const waitingP95Ms = getMetricPercentile(
-    metrics,
-    'http_req_waiting',
-    'p(95)',
-  );
+  const waitingP95Ms = getMetricPercentile(metrics, waitingName, 'p(95)');
   const vusCurrent = getMetricValue(metrics, 'vus', 'value');
   const vusMax = getMetricValue(metrics, 'vus_max', 'value');
 

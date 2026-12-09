@@ -37,6 +37,11 @@ export type ConstantLoadProfileSetup = {
   duration: number;
   timeUnit: TimeUnit;
   vus?: VuPool;
+  /**
+   * Seconds at the start of the run whose requests are tagged as warmup and
+   * left out of the reported latency, error and throughput figures.
+   */
+  warmupSeconds?: number;
 };
 
 export type RampLoadProfileSetup = {
@@ -91,6 +96,21 @@ export class LoadProfile<TMode extends LoadMode> {
 
     if (isRateMode(mode) && raw.vus !== undefined && raw.vus !== null) {
       assertUsableVuPool(raw.vus as VuPool);
+    }
+    if (raw.warmupSeconds !== undefined && raw.warmupSeconds !== null) {
+      const warmup = Number(raw.warmupSeconds);
+      if (mode !== LoadMode.CONSTANT) {
+        throw new ValidationError(
+          'warmupSeconds is only supported by a CONSTANT profile',
+        );
+      }
+      const unitSeconds =
+        raw.timeUnit === 'HOURS' ? 3600 : raw.timeUnit === 'MINUTES' ? 60 : 1;
+      if (warmup < 0 || warmup >= Number(raw.duration) * unitSeconds) {
+        throw new ValidationError(
+          'warmupSeconds must be shorter than the profile duration',
+        );
+      }
     }
     if (mode === LoadMode.CONSTANT_VUS && Number(raw.vus) < 1) {
       throw new ValidationError('A CONSTANT_VUS profile needs at least 1 VU');

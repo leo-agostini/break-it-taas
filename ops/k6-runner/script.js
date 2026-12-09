@@ -1,10 +1,14 @@
 import { check } from 'k6';
+import exec from 'k6/execution';
 import http from 'k6/http';
 import {
+  buildMeasureThresholds,
   buildScenario,
   buildThresholds,
   needsResponseBodies,
   resolveBreakingPoint,
+  resolvePhase,
+  resolveWarmupSeconds,
   thresholdsBreached,
 } from './profile.js';
 
@@ -15,6 +19,8 @@ const scenario = buildScenario(loadProfile, {
   maxVUsCap: Number(__ENV.K6_MAX_VUS_CAP) || undefined,
 });
 
+const warmupSeconds = resolveWarmupSeconds(loadProfile);
+
 export const options = {
   // Bodies cost memory, so they are only kept when a step actually asserts on
   // their content.
@@ -23,7 +29,10 @@ export const options = {
   scenarios: {
     test_run: scenario,
   },
-  thresholds: buildThresholds(config.thresholdPolicy),
+  thresholds: {
+    ...buildThresholds(config.thresholdPolicy),
+    ...buildMeasureThresholds(warmupSeconds),
+  },
 };
 
 function buildUrl(step) {
@@ -35,10 +44,22 @@ function runStep(step) {
   const method = (step.method || 'GET').toUpperCase();
   const headers = step.headers || {};
   const body = step.body ? JSON.stringify(step.body) : undefined;
-  const requestTimeoutMs = Math.max(100, Number(config.requestTimeoutMs || 3000));
+  const requestTimeoutMs = Math.max(
+    100,
+    Number(config.requestTimeoutMs || 3000),
+  );
   const response = http.request(method, buildUrl(step), body, {
     headers,
     timeout: `${requestTimeoutMs}ms`,
+    tags:
+      warmupSeconds > 0
+        ? {
+            phase: resolvePhase(
+              Date.now() - exec.scenario.startTime,
+              warmupSeconds,
+            ),
+          }
+        : undefined,
   });
 
   if (!Array.isArray(step.checks)) {
@@ -48,10 +69,12 @@ function runStep(step) {
   const assertions = {};
   for (const rule of step.checks) {
     if (rule.kind === 'STATUS_CODE') {
-      assertions[`status=${rule.expected}`] = (res) => res.status === rule.expected;
+      assertions[`status=${rule.expected}`] = (res) =>
+        res.status === rule.expected;
     }
     if (rule.kind === 'RESPONSE_TIME_LT') {
-      assertions[`rt<${rule.maxMs}`] = (res) => res.timings.duration < rule.maxMs;
+      assertions[`rt<${rule.maxMs}`] = (res) =>
+        res.timings.duration < rule.maxMs;
     }
     if (rule.kind === 'BODY_CONTAINS') {
       assertions[`body contains ${rule.value}`] = (res) =>
@@ -65,9 +88,10 @@ function runStep(step) {
 }
 
 export default function () {
-  const steps = Array.isArray(config.steps) && config.steps.length > 0
-    ? config.steps
-    : [{ path: '/health', method: 'GET', checks: [] }];
+  const steps =
+    Array.isArray(config.steps) && config.steps.length > 0
+      ? config.steps
+      : [{ path: '/health', method: 'GET', checks: [] }];
 
   for (const step of steps) {
     runStep(step);
@@ -91,6 +115,8 @@ export function handleSummary(data) {
         configuredTimeUnit: scenario.timeUnit ?? null,
         configuredVus: scenario.vus ?? scenario.startVUs ?? null,
         elapsedSeconds,
+        warmupSeconds,
+        measureSeconds: Math.max(0, elapsedSeconds - warmupSeconds),
         aborted,
         // Where the system gave out — the number a BREAKPOINT test exists for.
         breakingPointRate: aborted

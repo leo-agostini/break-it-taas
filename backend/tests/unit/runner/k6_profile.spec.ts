@@ -1,9 +1,12 @@
 import { test } from '@japa/runner';
 import {
+  buildMeasureThresholds,
   buildScenario,
   buildThresholds,
   needsResponseBodies,
   resolveBreakingPoint,
+  resolvePhase,
+  resolveWarmupSeconds,
   thresholdsBreached,
 } from '../../../../ops/k6-runner/profile.js';
 
@@ -321,5 +324,42 @@ test.group('k6 runner breaking point', () => {
         30,
       ),
     ).toBeNull();
+  });
+});
+
+test.group('k6 runner warmup phases', () => {
+  test('only a CONSTANT profile with a shorter warmup has one', ({
+    expect,
+  }) => {
+    const constant = (warmupSeconds?: number) => ({
+      mode: 'CONSTANT',
+      config: {
+        duration: 60,
+        timeUnit: 'SECONDS',
+        targetRate: 10,
+        warmupSeconds,
+      },
+    });
+    expect(resolveWarmupSeconds(constant(20))).toBe(20);
+    expect(resolveWarmupSeconds(constant(undefined))).toBe(0);
+    expect(resolveWarmupSeconds(constant(60))).toBe(0);
+    expect(
+      resolveWarmupSeconds({ mode: 'RAMP', config: { warmupSeconds: 5 } }),
+    ).toBe(0);
+  });
+
+  test('tags requests by elapsed time', ({ expect }) => {
+    expect(resolvePhase(0, 20)).toBe('warmup');
+    expect(resolvePhase(19_999, 20)).toBe('warmup');
+    expect(resolvePhase(20_000, 20)).toBe('measure');
+  });
+
+  test('exports measured sub-metrics with never-failing thresholds', ({
+    expect,
+  }) => {
+    expect(buildMeasureThresholds(0)).toEqual({});
+    expect(
+      buildMeasureThresholds(20)['http_req_duration{phase:measure}'],
+    ).toEqual(['max>=0']);
   });
 });

@@ -40,6 +40,7 @@ export const loadProfileSchema = vine
           targetRate: integer().min(0),
           timeUnit: timeUnit(),
           vus: vuPool(),
+          warmupSeconds: integer().min(0).optional(),
         }),
       }),
     ),

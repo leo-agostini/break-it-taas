@@ -41,3 +41,11 @@ export function resolveBreakingPoint(
   elapsedSeconds: unknown,
 ): number | null;
 export function thresholdsBreached(summary: unknown): boolean;
+export function resolveWarmupSeconds(loadProfile: unknown): number;
+export function resolvePhase(
+  elapsedMs: number,
+  warmupSeconds: number,
+): 'warmup' | 'measure';
+export function buildMeasureThresholds(
+  warmupSeconds: number,
+): Record<string, string[]>;

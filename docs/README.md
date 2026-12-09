@@ -38,6 +38,8 @@ Os documentos foram iniciados apenas com conhecimento já consolidado no projeto
 
 - [`05-operations/observability.md`](05-operations/observability.md) — como ligar a observabilidade local e o que cada dashboard mostra
 - [`05-operations/deploy-gcp.md`](05-operations/deploy-gcp.md) — deploy passo a passo na GCP (GKE Autopilot para os runners, Cloud Run, Cloud SQL)
+- [`05-operations/feed-api-targets.md`](05-operations/feed-api-targets.md) — APIs alvo de feed social em JavaScript, Go, Python e Rust, e casos de teste sugeridos
+- [`05-operations/benchmark-capacidade.md`](05-operations/benchmark-capacidade.md) — benchmark que busca o limite de carga de cada alvo por cenário, linguagem e vCPU, com saída em CSV
 
 ## Documentação específica de módulo
 

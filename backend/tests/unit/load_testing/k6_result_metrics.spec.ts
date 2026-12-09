@@ -203,3 +203,63 @@ test.group('normalizeK6ResultMetrics', () => {
     expect(projection.generatorLimited).toBe(false);
   });
 });
+
+test.group('normalizeK6ResultMetrics with a warmup window', () => {
+  const base = {
+    testRunId: crypto.randomUUID(),
+    status: TestRunStatus.SUCCEEDED,
+    runtimeRef: 'testrun-warmup',
+    completedAt: new Date().toISOString(),
+    artifacts: [],
+    loadProfile: makeLoadProfile(),
+  };
+
+  test('prefers the {phase:measure} metrics and recomputes throughput over the measured window', ({
+    expect,
+  }) => {
+    const projection = normalizeK6ResultMetrics({
+      ...base,
+      resultSummary: {
+        summary: {
+          execution: { warmupSeconds: 20, measureSeconds: 40 },
+          metrics: {
+            http_reqs: { values: { rate: 70, count: 4200 } },
+            'http_reqs{phase:measure}': { values: { rate: 40, count: 2400 } },
+            http_req_failed: { values: { rate: 0.5 } },
+            'http_req_failed{phase:measure}': { values: { rate: 0.01 } },
+            http_req_duration: { values: { 'p(95)': 900, med: 300 } },
+            'http_req_duration{phase:measure}': {
+              values: { 'p(95)': 12, 'p(99)': 20, med: 5 },
+            },
+          },
+        },
+      },
+    });
+
+    expect(projection.achievedRps).toBe(60);
+    expect(projection.totalRequests).toBe(2400);
+    expect(projection.failureRate).toBe(0.01);
+    expect(projection.p95Ms).toBe(12);
+    expect(projection.p99Ms).toBe(20);
+    expect(projection.medianMs).toBe(5);
+  });
+
+  test('falls back to the whole-run metrics when no measured window was exported', ({
+    expect,
+  }) => {
+    const projection = normalizeK6ResultMetrics({
+      ...base,
+      resultSummary: {
+        summary: {
+          metrics: {
+            http_reqs: { values: { rate: 70, count: 4200 } },
+            http_req_duration: { values: { 'p(95)': 900, med: 300 } },
+          },
+        },
+      },
+    });
+
+    expect(projection.achievedRps).toBe(70);
+    expect(projection.p95Ms).toBe(900);
+  });
+});
