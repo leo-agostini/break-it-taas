@@ -1,0 +1,14 @@
+{
+  "name": "feed-api-node",
+  "private": true,
+  "type": "module",
+  "description": "Feed API load-test target, Node implementation. Contract: ../SPEC.md.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "fastify": "5.12.7"
+  }
+}

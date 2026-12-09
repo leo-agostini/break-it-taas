@@ -29,7 +29,7 @@ precisa da API do Kubernetes; todo o resto fica em serviços gerenciados.
   │  namespace app                                      │  │          │
   │   Deployment outbox-worker ─(cria Jobs)─▶ Job k6-runner ──────────┼──▶ API alvo
   └───────────────────────────────────────────────────────────────────┘    (ex.: Cloud Run
-                                                                            breakit-target)
+                                                                            feed-go, feed-node…)
 ```
 
 | Componente | Serviço | Custo aproximado/mês |
@@ -40,6 +40,7 @@ precisa da API do Kubernetes; todo o resto fica em serviços gerenciados.
 | PostgreSQL | Cloud SQL `db-f1-micro` | ~US$ 10 |
 | Imagens | Artifact Registry | < US$ 1 |
 | Domínio | registrador qualquer + DNS gratuito na Cloudflare | ~US$ 10/ano |
+| APIs alvo (`feed-*`) | Cloud Run, escala a zero | ~US$ 0 parado; centavos por teste |
 | Observabilidade | Grafana Cloud free tier (opcional) | US$ 0 |
 
 ## Por onde começar
@@ -55,7 +56,7 @@ Siga os passos na ordem — cada um depende do anterior:
 6. Cloud SQL
 7. Migrations
 8. API no Cloud Run
-9. API alvo de demonstração (opcional)
+9. APIs alvo (feed API em quatro linguagens)
 10. Cluster Autopilot e outbox worker
 11. Frontend no Cloud Run
 12. Domínios customizados
@@ -270,9 +271,9 @@ CORS_ORIGIN: https://app.$DOMAIN
 RUNNER_CALLBACK_BASE_URL: https://api.$DOMAIN
 KUBERNETES_NAMESPACE: app
 OTEL_SDK_DISABLED: "true"
-# Controles de abuso (ADR-010): só o alvo de demonstração do Passo 9, e só
+# Controles de abuso (ADR-010): só as quatro APIs alvo do Passo 9, e só
 # e-mails convidados. Ajuste a lista de e-mails para a sua turma/banca.
-TARGET_ALLOWED_HOSTS: breakit-target-$PROJECT_NUMBER.$REGION.run.app
+TARGET_ALLOWED_HOSTS: feed-node-$PROJECT_NUMBER.$REGION.run.app,feed-go-$PROJECT_NUMBER.$REGION.run.app,feed-python-$PROJECT_NUMBER.$REGION.run.app,feed-rust-$PROJECT_NUMBER.$REGION.run.app
 SIGNUP_ALLOWED_EMAILS: "voce@$DOMAIN,@universidade.edu.br"
 EOF
 
@@ -319,24 +320,31 @@ gcloud run deploy breakit-api \
   runners chamam a API publicamente. A proteção do callback é o HMAC.
 - Teste: `curl "$(gcloud run services describe breakit-api --region=$REGION --format='value(status.url)')/api/health"`.
 
-## Passo 9 — API alvo de demonstração (opcional)
+## Passo 9 — APIs alvo (feed API em quatro linguagens)
 
-Em produção o alvo é a API do usuário. Para a apresentação, publique o mesmo
-`http-echo` do Compose:
+Em produção o alvo é a API do usuário. Para a apresentação, o repositório traz a
+mesma API de feed social em JavaScript, Go, Python e Rust
+([`targets/feed-api/`](../../targets/feed-api/SPEC.md)): mesmo contrato, mesmos
+dados e mesmo tamanho, para comparar as linguagens sob a mesma carga.
 
 ```bash
-gcloud run deploy breakit-target \
-  --image=docker.io/hashicorp/http-echo:1.0.0 \
-  --region="$REGION" \
-  --args=-listen=:8080,-text=ok \
-  --port=8080 \
-  --cpu=1 --memory=256Mi \
-  --max-instances=1 \
-  --allow-unauthenticated
+PROJECT_ID="$PROJECT_ID" REGION="$REGION" ./targets/feed-api/deploy-cloud-run.sh
+# Só para conferir os comandos: DRY_RUN=1 PROJECT_ID=... ./targets/feed-api/deploy-cloud-run.sh
 ```
 
-`--max-instances=1` faz o papel do limite de CPU do Compose: sem ele, o Cloud
-Run escala horizontalmente e o teste nunca satura o alvo.
+O script constrói as imagens `linux/amd64`, envia ao Artifact Registry e cria os
+serviços `feed-node`, `feed-go`, `feed-python` e `feed-rust`, todos com:
+
+- `--cpu=1 --memory=512Mi`: o mesmo tamanho para os quatro;
+- `--min-instances=0`: escala a zero, sem custo parado;
+- `--max-instances=1`: o teste satura uma instância em vez de o Cloud Run
+  escalar horizontalmente;
+- `--concurrency=1000` (máximo do Cloud Run): a admissão de requisições do
+  Cloud Run não vira o gargalo antes da aplicação.
+
+No fim ele imprime as quatro URLs e o valor de `TARGET_ALLOWED_HOSTS`, que deve
+bater com o do Passo 7. Casos de teste sugeridos, com aquecimento:
+[`feed-api-targets.md`](feed-api-targets.md).
 
 ## Passo 10 — Cluster Autopilot e outbox worker
 
@@ -551,8 +559,9 @@ O `npm run smoke` depende do Compose, então a verificação é manual:
 1. `curl https://api.$DOMAIN/api/health` responde 200.
 2. Abra `https://app.$DOMAIN`, crie uma conta e faça login. Recarregue a página
    de um test case: continuar logado confirma o Passo 0.
-3. Crie um test case apontando para a URL do `breakit-target` e dispare uma
-   execução.
+3. Crie um test case `SMOKE` apontando para
+   `https://feed-go-<número-do-projeto>.<região>.run.app` com o step
+   `GET /feed?userId=42` e dispare uma execução.
 4. Acompanhe o Job:
 
    ```bash

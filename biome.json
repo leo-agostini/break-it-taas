@@ -5,7 +5,8 @@
       "**/build/**",
       "**/dist/**",
       "**/.react-router/**",
-      "**/.adonisjs/**"
+      "**/.adonisjs/**",
+      "targets/**"
     ]
   },
   "formatter": {

@@ -112,6 +112,44 @@ services:
                     cpus: "0.1"
                     memory: 160M
 
+    # ── Feed API targets (targets/feed-api) ───────────────────────────────────
+    # The same social-feed API in four languages, sized like their Cloud Run
+    # services (1 vCPU, 512 MiB). Opt-in:
+    #   docker compose --profile targets up -d --build
+    # Runner pods reach them through the kind gateway, e.g.
+    # http://172.18.0.1:8082/feed?userId=42 for Go.
+    feed-node:
+        build: ./targets/feed-api/node
+        container_name: breakit-feed-node
+        profiles: ["targets"]
+        ports: ["8081:8080"]
+        deploy: &feed-target-resources
+            resources:
+                limits:
+                    cpus: "${FEED_CPUS:-1}"
+                    memory: 512M
+
+    feed-go:
+        build: ./targets/feed-api/go
+        container_name: breakit-feed-go
+        profiles: ["targets"]
+        ports: ["8082:8080"]
+        deploy: *feed-target-resources
+
+    feed-python:
+        build: ./targets/feed-api/python
+        container_name: breakit-feed-python
+        profiles: ["targets"]
+        ports: ["8083:8080"]
+        deploy: *feed-target-resources
+
+    feed-rust:
+        build: ./targets/feed-api/rust
+        container_name: breakit-feed-rust
+        profiles: ["targets"]
+        ports: ["8084:8080"]
+        deploy: *feed-target-resources
+
     # ── Observability stack ───────────────────────────────────────────────────
     # Opt-in via the "observability" profile so `docker compose up` stays light
     # on a constrained machine:
